@@ -1,0 +1,30 @@
+# Checks the CHANGELOG.md of the calling repo with bin/verify_changelog. The `$/` reference runs
+# the changelog-lint action (and the script) of karafka/misc at the commit the caller pins, so a
+# repo that pins this workflow to a SHA gets the checker from that same SHA
+
+name: CHANGELOG Lint
+
+on:
+  workflow_call:
+    inputs:
+      path:
+        description: Path of the CHANGELOG to check
+        type: string
+        default: CHANGELOG.md
+
+permissions:
+  contents: read
+
+jobs:
+  changelog:
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify CHANGELOG
+        uses: $/.github/actions/changelog-lint
+        with:
+          path: ${{ inputs.path }}

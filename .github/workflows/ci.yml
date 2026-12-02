@@ -1,0 +1,68 @@
+name: CI
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    branches: [ master ]
+  schedule:
+    - cron:  '0 1 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  # Docs-only pull requests skip the jobs below; CI Success still runs and reports success,
+  # so the required check does not stay pending
+  changes:
+    uses: ./.github/workflows/ci_changes.yml
+
+  # Runs on every pull request, docs-only ones too, as the CHANGELOG is a docs file
+  changelog:
+    uses: ./.github/workflows/changelog-lint.yml
+
+  tests:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby:
+          - '4.0'
+          - '3.4'
+          - '3.3'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
+        with:
+          ruby-version: ${{matrix.ruby}}
+
+      - name: Run CHANGELOG checker tests
+        run: ruby test/verify_changelog_test.rb
+
+  ci-success:
+    name: CI Success
+    runs-on: ubuntu-latest
+    if: always()
+    needs:
+      - changes
+      - changelog
+      - tests
+    steps:
+      # Skipped jobs are fine only when the change is docs-only
+      - name: Check all jobs passed
+        if: |
+          needs.changes.result != 'success' ||
+          contains(needs.*.result, 'failure') ||
+          contains(needs.*.result, 'cancelled') ||
+          (needs.changes.outputs.code != 'false' && contains(needs.*.result, 'skipped'))
+        run: exit 1
+      - run: echo "All CI checks passed!"

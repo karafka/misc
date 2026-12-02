@@ -34,3 +34,5 @@ jobs:
   changelog:
     uses: karafka/misc/.github/workflows/changelog-lint.yml@<commit SHA> # master
 ```
+
+Pass `with: path: <file>` to check a CHANGELOG other than `CHANGELOG.md`. This repo runs the same workflow on its own `CHANGELOG.md` in CI.
