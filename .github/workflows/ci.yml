@@ -6,6 +6,7 @@ concurrency:
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [ master ]
   schedule:
     - cron:  '0 1 * * *'
@@ -17,15 +18,17 @@ jobs:
   # Docs-only pull requests skip the jobs below; CI Success still runs and reports success,
   # so the required check does not stay pending
   changes:
+    if: github.event.pull_request.draft != true
     uses: ./.github/workflows/ci_changes.yml
 
   # Runs on every pull request, docs-only ones too, as the CHANGELOG is a docs file
   changelog:
+    if: github.event.pull_request.draft != true
     uses: ./.github/workflows/changelog-lint.yml
 
   tests:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: (needs.changes.outputs.code == 'true') && github.event.pull_request.draft != true
     timeout-minutes: 5
     runs-on: ubuntu-latest
     strategy:
@@ -51,7 +54,7 @@ jobs:
   ci-success:
     name: CI Success
     runs-on: ubuntu-latest
-    if: always()
+    if: (always()) && github.event.pull_request.draft != true
     needs:
       - changes
       - changelog
