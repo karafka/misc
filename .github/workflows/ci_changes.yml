@@ -25,6 +25,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+          # The job only diffs already-fetched commits, so it never needs the token
+          persist-credentials: false
 
       - name: Detect code changes
         id: filter

@@ -1,0 +1,8 @@
+# zizmor configuration (https://docs.zizmor.sh/configuration/).
+rules:
+  # The audit wants GitHub's self-repository form (`uses: $/...`) for local
+  # references; actionlint rejects that form, so local references keep the
+  # `./` form until it supports it. changelog-lint.yml is the exception: a
+  # called workflow must resolve its own repo there, not the caller's.
+  self-repository:
+    disable: true
