@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# Decides whether a pull request needs the heavy CI jobs. Writes code=false to $GITHUB_OUTPUT when
+# the whole pull request, or everything since the last green run of the calling workflow, touches
+# only docs, and code=true otherwise. Any error gives code=true, so a problem here never skips CI.
+#
+# Needs git, curl and jq, and runs in a checkout of the PR merge commit with its parents
+# (fetch-depth: 2). The detect-changes action sets the variables it reads:
+#   EVENT_NAME, HEAD_SHA, HEAD_REF, HEAD_REPO, REPO, RUN_ATTEMPT, WORKFLOW_REF, GH_TOKEN
+#
+# No `set -e`: every failure has to end in code=true and exit 0, so each one is handled in place
+set -uo pipefail
+
+finish() {
+  echo "code=$1 ($2)"
+  echo "code=$1" >> "$GITHUB_OUTPUT"
+  exit 0
+}
+
+# The only docs list. Anything not on it counts as code, an empty name too
+docs_file() {
+  case "$1" in
+    lib/*|spec/*|test/*|ext/*|bin/*) return 1 ;;
+    *.md|LICENSE*|MIT-LICENSE|.github/ISSUE_TEMPLATE/*|.github/FUNDING.yml) return 0 ;;
+    *.png|*.jpg|*.jpeg|*.svg|*.gif) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Prints the first name (one per line in $1) that is not docs; fails when all of them are docs
+first_code_file() {
+  local file
+
+  while IFS= read -r file; do
+    docs_file "$file" || { echo "$file"; return 0; }
+  done <<< "$1"
+
+  return 1
+}
+
+# The "- " prefix keeps a file name from being read as a workflow command (::command::)
+log_files() {
+  echo "$1:"
+  while IFS= read -r file; do echo "- $file"; done <<< "$2"
+}
+
+# The time limits keep a hanging API from using up the timeout of the job
+api() {
+  curl -sf --retry 3 --connect-timeout 10 --max-time 20 \
+    -H "Authorization: Bearer $GH_TOKEN" \
+    -H "Accept: application/vnd.github+json" \
+    "https://api.github.com/repos/$REPO/$1"
+}
+
+[ -n "${GITHUB_OUTPUT:-}" ] || { echo "GITHUB_OUTPUT is not set"; exit 0; }
+
+# Only pull requests can skip; scheduled and any other runs always test everything
+[ "${EVENT_NAME:-}" = "pull_request" ] || finish true "event is not pull_request"
+
+for name in HEAD_SHA HEAD_REF HEAD_REPO REPO RUN_ATTEMPT WORKFLOW_REF GH_TOKEN; do
+  [ -n "${!name:-}" ] || finish true "$name is not set"
+done
+
+# Whole pull request: HEAD is the PR merge commit, so HEAD^1..HEAD is what the PR changes in the
+# base branch. On any other commit that diff could miss code
+[ "$(git rev-parse --verify --quiet 'HEAD^2')" = "$HEAD_SHA" ] ||
+  finish true "HEAD is not the merge commit of this pull request"
+
+changed="$(git diff --name-only --no-renames HEAD^1 HEAD)" || finish true "git diff failed"
+[ -n "$changed" ] || finish true "empty diff"
+
+log_files "Files changed in the pull request" "$changed"
+first_code_file "$changed" > /dev/null || finish false "only docs in the pull request"
+
+# Follow-up commits: compare with the head of the last green run of the calling workflow
+[ "$RUN_ATTEMPT" = "1" ] || finish true "re-run (attempt $RUN_ATTEMPT)"
+
+workflow_file="$(basename "${WORKFLOW_REF%%@*}")"
+branch="$(jq -rn --arg b "$HEAD_REF" '$b|@uri')" || finish true "cannot encode the branch name"
+runs="$(api "actions/workflows/$workflow_file/runs?event=pull_request&status=success&branch=$branch&per_page=30")" ||
+  finish true "runs API failed"
+prev="$(jq -r --arg repo "$HEAD_REPO" --arg sha "$HEAD_SHA" '
+  [.workflow_runs[]
+    | select(.head_repository.full_name == $repo and .head_sha != $sha and .conclusion == "success")]
+  | sort_by(.created_at) | last | .head_sha // empty' <<< "$runs")" || finish true "bad runs JSON"
+[ -n "$prev" ] || finish true "no green run"
+
+comparison="$(api "compare/$prev...$HEAD_SHA?per_page=100")" || finish true "compare API failed"
+status="$(jq -r '.status' <<< "$comparison")" || finish true "bad compare JSON"
+[ "$status" = "ahead" ] || finish true "green head $prev is not an ancestor ($status)"
+
+# The API lists at most 300 files, so a long list may be cut
+count="$(jq -r '.files | length' <<< "$comparison")" || finish true "bad compare JSON"
+[ "$count" -gt 0 ] || finish true "no files changed since green $prev"
+[ "$count" -lt 100 ] || finish true "100+ files changed since green $prev"
+
+# A renamed file counts under both names, so code renamed to docs is still code
+names="$(jq -r '.files[] | .filename, (.previous_filename // empty)' <<< "$comparison")" ||
+  finish true "bad compare JSON"
+
+log_files "Files changed since green $prev" "$names"
+code_file="$(first_code_file "$names")" && finish true "code changed since green $prev: $code_file"
+
+finish false "only docs since green $prev"

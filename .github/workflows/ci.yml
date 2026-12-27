@@ -52,6 +52,9 @@ jobs:
       - name: Run CHANGELOG checker tests
         run: ruby test/verify_changelog_test.rb
 
+      - name: Run code changes detection tests
+        run: ruby test/detect_code_changes_test.rb
+
   ci-success:
     name: CI Success
     runs-on: ubuntu-latest
