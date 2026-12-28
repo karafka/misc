@@ -20,5 +20,5 @@ jobs:
       - name: Build the gem
         run: gem build *.gemspec
       - name: Sign and push the gem (with Sigstore attestation)
-        uses: karafka/misc/.github/actions/gem-push@<commit SHA> # master
+        uses: karafka/misc/.github/actions/gem-push@<commit SHA>
 ```

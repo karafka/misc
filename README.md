@@ -32,7 +32,7 @@ The reusable workflow `.github/workflows/changelog-lint.yml` checks out the call
 ```yaml
 jobs:
   changelog:
-    uses: karafka/misc/.github/workflows/changelog-lint.yml@<commit SHA> # master
+    uses: karafka/misc/.github/workflows/changelog-lint.yml@<commit SHA>
 ```
 
 Pass `with: path: <file>` to check a CHANGELOG other than `CHANGELOG.md`. This repo runs the same workflow on its own `CHANGELOG.md` in CI.
