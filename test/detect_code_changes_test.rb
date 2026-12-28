@@ -51,6 +51,12 @@ describe "bin/detect_code_changes" do
       assert_empty requests
     end
 
+    it "expect a docs-only pull request with a non-ASCII name to skip" do
+      pull_request("docs/ż.md" => "guide\n")
+
+      assert_code "false", /only docs in the pull request/
+    end
+
     it "expect a code pull request to count as code" do
       pull_request("lib/foo.rb" => "puts 4\n")
 
@@ -112,6 +118,12 @@ describe "bin/detect_code_changes" do
         "?event=pull_request&status=success&branch=feature&per_page=30",
         "https://api.github.com/repos/karafka/demo/compare/#{green}...#{@head}?per_page=1"
       ], requests
+    end
+
+    it "expect a docs-only follow-up with a non-ASCII name to skip" do
+      follow_up("docs/ż.md" => "guide\n")
+
+      assert_code "false", /only docs since green/
     end
 
     it "expect code since the green run to count as code" do

@@ -3,7 +3,7 @@
 # the whole pull request, or everything since the last green run of the calling workflow, touches
 # only docs, and code=true otherwise. Any error gives code=true, so a problem here never skips CI.
 #
-# Needs git, curl and jq, and runs in a checkout of the PR merge commit with its parents
+# Needs git, curl, jq and timeout, and runs in a checkout of the PR merge commit with its parents
 # (fetch-depth: 2). It also fetches the last green run's merge commit from origin. The
 # detect-changes action sets the variables it reads:
 #   EVENT_NAME, HEAD_SHA, HEAD_REF, HEAD_REPO, REPO, RUN_ATTEMPT, WORKFLOW_REF, GH_TOKEN
@@ -66,7 +66,8 @@ done
 [ "$(git rev-parse --verify --quiet 'HEAD^2')" = "$HEAD_SHA" ] ||
   finish true "HEAD is not the merge commit of this pull request"
 
-changed="$(git diff --name-only --no-renames HEAD^1 HEAD)" || finish true "git diff failed"
+# core.quotePath=false: git quotes non-ASCII names, and a quoted "name.md" fails the docs match
+changed="$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)" || finish true "git diff failed"
 [ -n "$changed" ] || finish true "empty diff"
 
 log_files "Files changed in the pull request" "$changed"
@@ -101,7 +102,8 @@ timeout 60 git fetch --quiet --no-tags --depth=1 origin "$merge" || finish true 
 parents="$(git cat-file commit "$merge")" || finish true "git cat-file failed"
 grep -q "^parent $prev$" <<< "$parents" || finish true "$merge does not merge $prev"
 
-names="$(git diff --name-only --no-renames "$merge" HEAD)" || finish true "git diff failed"
+# core.quotePath=false: a quoted non-ASCII name would count as code, not docs
+names="$(git -c core.quotePath=false diff --name-only --no-renames "$merge" HEAD)" || finish true "git diff failed"
 [ -n "$names" ] || finish true "no files changed since green $prev"
 
 log_files "Files changed since green $prev (merge commit $merge)" "$names"
