@@ -4,7 +4,8 @@
 # only docs, and code=true otherwise. Any error gives code=true, so a problem here never skips CI.
 #
 # Needs git, curl and jq, and runs in a checkout of the PR merge commit with its parents
-# (fetch-depth: 2). The detect-changes action sets the variables it reads:
+# (fetch-depth: 2). It also fetches the last green run's merge commit from origin. The
+# detect-changes action sets the variables it reads:
 #   EVENT_NAME, HEAD_SHA, HEAD_REF, HEAD_REPO, REPO, RUN_ATTEMPT, WORKFLOW_REF, GH_TOKEN
 #
 # No `set -e`: every failure has to end in code=true and exit 0, so each one is handled in place
@@ -71,33 +72,39 @@ changed="$(git diff --name-only --no-renames HEAD^1 HEAD)" || finish true "git d
 log_files "Files changed in the pull request" "$changed"
 first_code_file "$changed" > /dev/null || finish false "only docs in the pull request"
 
-# Follow-up commits: compare with the head of the last green run of the calling workflow
+# Follow-up commits: compare with the merge commit that the last green run of the calling workflow
+# tested. It includes the base branch, so new code there counts as code
 [ "$RUN_ATTEMPT" = "1" ] || finish true "re-run (attempt $RUN_ATTEMPT)"
 
 workflow_file="$(basename "${WORKFLOW_REF%%@*}")"
 branch="$(jq -rn --arg b "$HEAD_REF" '$b|@uri')" || finish true "cannot encode the branch name"
 runs="$(api "actions/workflows/$workflow_file/runs?event=pull_request&status=success&branch=$branch&per_page=30")" ||
   finish true "runs API failed"
-prev="$(jq -r --arg repo "$HEAD_REPO" --arg sha "$HEAD_SHA" '
+# In the entry of a workflow called from the same repo, `sha` is the commit the run tested
+green="$(jq -r --arg base "$REPO/" --arg repo "$HEAD_REPO" --arg sha "$HEAD_SHA" '
   [.workflow_runs[]
     | select(.head_repository.full_name == $repo and .head_sha != $sha and .conclusion == "success")]
-  | sort_by(.created_at) | last | .head_sha // empty' <<< "$runs")" || finish true "bad runs JSON"
-[ -n "$prev" ] || finish true "no green run"
+  | sort_by(.created_at) | last // empty
+  | [.head_sha, (first(.referenced_workflows[]? | select(.path | startswith($base)) | .sha) // "")]
+  | @tsv' <<< "$runs")" || finish true "bad runs JSON"
+[ -n "$green" ] || finish true "no green run"
+IFS=$'\t' read -r prev merge <<< "$green"
+[[ "$merge" =~ ^[0-9a-f]{40}$ ]] || finish true "no merge commit for green head $prev"
 
-comparison="$(api "compare/$prev...$HEAD_SHA?per_page=100")" || finish true "compare API failed"
+comparison="$(api "compare/$prev...$HEAD_SHA?per_page=1")" || finish true "compare API failed"
 status="$(jq -r '.status' <<< "$comparison")" || finish true "bad compare JSON"
 [ "$status" = "ahead" ] || finish true "green head $prev is not an ancestor ($status)"
 
-# The API lists at most 300 files, so a long list may be cut
-count="$(jq -r '.files | length' <<< "$comparison")" || finish true "bad compare JSON"
-[ "$count" -gt 0 ] || finish true "no files changed since green $prev"
-[ "$count" -lt 100 ] || finish true "100+ files changed since green $prev"
+# The time limit keeps a hanging fetch from using up the timeout of the job, like api() does
+timeout 60 git fetch --quiet --no-tags --depth=1 origin "$merge" || finish true "git fetch $merge failed"
+# The fetch is shallow, so "$merge^2" does not resolve: read the parents from the raw commit
+parents="$(git cat-file commit "$merge")" || finish true "git cat-file failed"
+grep -q "^parent $prev$" <<< "$parents" || finish true "$merge does not merge $prev"
 
-# A renamed file counts under both names, so code renamed to docs is still code
-names="$(jq -r '.files[] | .filename, (.previous_filename // empty)' <<< "$comparison")" ||
-  finish true "bad compare JSON"
+names="$(git diff --name-only --no-renames "$merge" HEAD)" || finish true "git diff failed"
+[ -n "$names" ] || finish true "no files changed since green $prev"
 
-log_files "Files changed since green $prev" "$names"
+log_files "Files changed since green $prev (merge commit $merge)" "$names"
 code_file="$(first_code_file "$names")" && finish true "code changed since green $prev: $code_file"
 
 finish false "only docs since green $prev"
