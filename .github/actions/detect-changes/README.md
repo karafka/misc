@@ -33,7 +33,7 @@ jobs:
           persist-credentials: false
       - name: Detect code changes
         id: detect
-        uses: karafka/misc/.github/actions/detect-changes@<commit SHA>
+        uses: karafka/misc/.github/actions/detect-changes@<commit SHA> # vX.Y.Z
 ```
 
 The CI workflow calls the reusable workflow and gates the heavy jobs on its output. The calling job grants `contents: read` and `actions: read`, which the workflow needs to check out and to find the last green run:

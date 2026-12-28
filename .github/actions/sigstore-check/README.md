@@ -29,5 +29,5 @@ jobs:
       - name: Build the gem
         run: gem build *.gemspec
       - name: Sign and verify the gem
-        uses: karafka/misc/.github/actions/sigstore-check@<commit SHA>
+        uses: karafka/misc/.github/actions/sigstore-check@<commit SHA> # vX.Y.Z
 ```
