@@ -27,6 +27,13 @@
         "github-actions"
       ],
       "pinDigests": true
+    },
+    {
+      "description": "sigstore-cli does not work with json 3.x",
+      "matchPackageNames": [
+        "json"
+      ],
+      "allowedVersions": "<3"
     }
   ],
   "labels": [

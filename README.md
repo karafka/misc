@@ -32,7 +32,19 @@ The reusable workflow `.github/workflows/changelog-lint.yml` checks out the call
 ```yaml
 jobs:
   changelog:
-    uses: karafka/misc/.github/workflows/changelog-lint.yml@<commit SHA> # master
+    uses: karafka/misc/.github/workflows/changelog-lint.yml@<commit SHA> # vX.Y.Z
 ```
 
 Pass `with: path: <file>` to check a CHANGELOG other than `CHANGELOG.md`. This repo runs the same workflow on its own `CHANGELOG.md` in CI.
+
+## Versions
+
+The actions and the reusable workflow are released together with a `vX.Y.Z` tag. Pin them to the commit SHA of a tag and name the tag in the comment:
+
+```yaml
+uses: karafka/misc/.github/actions/detect-changes@<commit SHA> # vX.Y.Z
+```
+
+Do not name a branch in the comment: zizmor compares the comment with the pinned commit, so `# master` fails after the next commit here.
+
+To release, rename the Unreleased block in `CHANGELOG.md` to the new version, merge, and tag the merge commit. Only admins can create tags, and a tag never moves: Renovate then opens the update PRs in the repos that use it.

@@ -55,6 +55,10 @@ jobs:
       - name: Run code changes detection tests
         run: ruby test/detect_code_changes_test.rb
 
+      # Only starts the signer: signing itself needs the OIDC token of a release job
+      - name: Check that the Sigstore signer starts
+        run: bin/sigstore help
+
   ci-success:
     name: CI Success
     runs-on: ubuntu-latest

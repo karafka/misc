@@ -3,8 +3,8 @@
 set -euo pipefail
 
 gem install sigstore-cli -v 0.3.0 --no-document
-gem install json -v 3.2.0 --no-document
+gem install json -v 2.21.2 --no-document
 
-# sigstore-cli does not work with json 3.x, the default of Ruby 4.0. Renovate keeps proposing json
-# 3.x; merge that only once the Sigstore Check of a gem repo passes with it
-ruby -e 'gem "json", "2.21.2"; load Gem.bin_path("sigstore-cli", "sigstore-cli")' "$@"
+# sigstore-cli does not work with json 3.x, which newer Rubies ship, so keep json below 3.
+# renovate.json holds it back too
+ruby -e 'gem "json", "< 3"; load Gem.bin_path("sigstore-cli", "sigstore-cli")' "$@"
