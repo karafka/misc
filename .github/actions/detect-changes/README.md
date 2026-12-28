@@ -3,21 +3,27 @@
 Tells whether a pull request needs the heavy CI jobs (`bin/detect_code_changes`). The `code` output is `false` when either:
 
 - every file the pull request changes is docs, or
-- every file changed since the last green run of the calling workflow on the same branch is docs. A re-run never skips this way.
+- every file changed since the last green run of the calling workflow on the same branch is docs, in the pull request and in the base branch. A re-run never skips this way.
 
-It is `true` in every other case: other events, an empty diff, 100 or more files since the green run, and any error.
+It is `true` in every other case: other events, an empty diff, and any error.
 
 Docs are `*.md`, `LICENSE*`, `MIT-LICENSE`, `.github/ISSUE_TEMPLATE/*`, `.github/FUNDING.yml` and images (`*.png`, `*.jpg`, `*.jpeg`, `*.svg`, `*.gif`). Anything under `lib/`, `spec/`, `test/`, `ext/` or `bin/` is code, and so is everything else. A renamed file counts under both its names.
 
-The caller checks out the pull request's merge commit (the default ref) with `fetch-depth: 2`; with any other checkout `code` is `true`. The job needs `contents: read`, and `actions: read` to find the last green run:
+The second rule needs the run to call at least one reusable workflow of the same repo (`uses: ./.github/workflows/...`): only then `referenced_workflows` names the merge commit that run tested. A run that calls none never skips this way, which is safe.
+
+Put the action in that reusable workflow. It checks out the pull request's merge commit (the default ref) with `fetch-depth: 2`; with any other checkout `code` is `true`. With `persist-credentials: false` the action fetches the green merge commit anonymously, so in a private repo the second rule never skips.
 
 ```yaml
+# .github/workflows/ci_changes.yml
+on:
+  workflow_call:
+    outputs:
+      code:
+        value: ${{ jobs.detect.outputs.code }}
+
 jobs:
-  changes:
+  detect:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
     outputs:
       code: ${{ steps.detect.outputs.code }}
     steps:
@@ -28,10 +34,19 @@ jobs:
       - name: Detect code changes
         id: detect
         uses: karafka/misc/.github/actions/detect-changes@<commit SHA> # master
+```
+
+The CI workflow calls the reusable workflow and gates the heavy jobs on its output. The calling job grants `contents: read` and `actions: read`, which the workflow needs to check out and to find the last green run:
+
+```yaml
+jobs:
+  changes:
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/ci_changes.yml
 
   tests:
     needs: changes
     if: needs.changes.outputs.code == 'true'
 ```
-
-The action also works inside a reusable workflow, where it looks up the green runs of the workflow that calls it. The job that calls the reusable workflow must then grant both permissions.
